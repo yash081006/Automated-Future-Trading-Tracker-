@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Zerodha Futures Spread Simulator</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f5f5f0;
+      color: #1a1a1a;
+      min-height: 100vh;
+      padding: 0;
+    }
+
+    /* ── Top bar ── */
+    .topbar {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 14px 32px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .topbar-title { font-size: 17px; font-weight: 600; letter-spacing: .02em; }
+    .topbar-sub   { font-size: 12px; color: #9999bb; margin-top: 2px; }
+    .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    .badge {
+      font-size: 12px; font-weight: 600;
+      padding: 4px 10px; border-radius: 6px;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .badge-live   { background: #2d1b1b; color: #ff6b6b; border: 1px solid #ff4444; }
+    .badge-paused { background: #2a2a2a; color: #aaa;    border: 1px solid #555; }
+
+    select, button {
+      font-family: inherit;
+      font-size: 13px;
+      border-radius: 6px;
+      border: 1px solid #444;
+      background: #2a2a40;
+      color: #eee;
+      padding: 5px 12px;
+      cursor: pointer;
+    }
+    button:hover { background: #3a3a60; }
+    button:active { transform: scale(0.97); }
+
+    /* ── Main layout ── */
+    .main { padding: 24px 32px; max-width: 1400px; margin: 0 auto; }
+
+    /* ── Metric cards ── */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .metric-card {
+      background: #fff;
+      border: 1px solid #e0e0d8;
+      border-radius: 10px;
+      padding: 14px 18px;
+    }
+    .metric-label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 6px; }
+    .metric-val   { font-size: 26px; font-weight: 700; color: #1a1a2e; }
+    .metric-sub   { font-size: 11px; color: #aaa; margin-top: 3px; }
+
+    /* ── Section title ── */
+    .section-title {
+      font-size: 12px; font-weight: 600; color: #888;
+      text-transform: uppercase; letter-spacing: .06em;
+      margin-bottom: 10px;
+    }
+
+    /* ── Table ── */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid #e0e0d8;
+      border-radius: 10px;
+      margin-bottom: 8px;
+      background: #fff;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left; padding: 10px 12px;
+      background: #f8f8f5;
+      color: #666; font-weight: 600; font-size: 11px;
+      text-transform: uppercase; letter-spacing: .04em;
+      border-bottom: 1px solid #e8e8e0;
+      white-space: nowrap;
+    }
+    td { padding: 9px 12px; border-bottom: 1px solid #f0f0e8; white-space: nowrap; color: #1a1a1a; }
+    tr:last-child td { border-bottom: none; }
+    tr.selected td { background: #eef4ff; }
+    tr:not(.selected):hover td { background: #fafaf7; cursor: pointer; }
+
+    .price { font-family: 'Courier New', monospace; font-size: 12px; }
+    .sym-name { font-weight: 700; color: #1a1a2e; }
+    .exch-tag {
+      font-size: 10px; font-weight: 600; padding: 2px 6px;
+      border-radius: 4px; margin-left: 4px;
+      vertical-align: middle;
+    }
+    .nfo { background: #e8f0fe; color: #1a5da8; }
+    .mcx { background: #fef3e2; color: #b45309; }
+
+    /* Z-score pills */
+    .zpill {
+      display: inline-block; padding: 3px 8px;
+      border-radius: 6px; font-size: 11px; font-weight: 700;
+    }
+    .z-hot     { background: #fde8e8; color: #c0392b; border: 1px solid #f5c6c6; }
+    .z-warm    { background: #fef3cd; color: #b45309; border: 1px solid #f5e0a0; }
+    .z-cool    { background: #e8f8f0; color: #1a7a4a; border: 1px solid #b2e8ce; }
+    .z-neutral { background: #f2f2f2; color: #666;    border: 1px solid #ddd; }
+
+    .spread-pos { color: #1a7a4a; font-weight: 600; }
+    .spread-neg { color: #c0392b; font-weight: 600; }
+
+    .hint { font-size: 11px; color: #aaa; margin-bottom: 20px; }
+
+    /* ── Chart row ── */
+    .charts-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    .chart-card {
+      background: #fff;
+      border: 1px solid #e0e0d8;
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .chart-header {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      margin-bottom: 12px;
+    }
+    .chart-title { font-size: 13px; font-weight: 600; color: #333; }
+    .chart-sub   { font-size: 11px; color: #aaa; margin-top: 2px; }
+    .tick-time   { font-size: 10px; color: #bbb; text-align: right; }
+
+    /* ── Legend for Z-score colors ── */
+    .legend {
+      display: flex; gap: 14px; flex-wrap: wrap;
+      font-size: 11px; color: #666; margin-top: 8px;
+    }
+    .legend span { display: flex; align-items: center; gap: 4px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+    /* ── Log panel ── */
+    .log-wrap {
+      background: #1a1a2e;
+      border-radius: 10px;
+      padding: 16px 18px;
+      font-family: 'Courier New', monospace;
+      font-size: 12px;
+      color: #c0c0dd;
+      height: 160px;
+      overflow-y: auto;
+    }
+    .log-wrap .log-line { margin-bottom: 3px; line-height: 1.5; }
+    .log-wrap .log-time { color: #6677aa; }
+    .log-wrap .log-sym  { color: #7ecfff; font-weight: bold; }
+    .log-wrap .log-z    { color: #ffcc66; }
+    .log-wrap .log-alert{ color: #ff6b6b; font-weight: bold; }
+
+    /* responsive */
+    @media (max-width: 900px) {
+      .metrics { grid-template-columns: repeat(2, 1fr); }
+      .charts-row { grid-template-columns: 1fr; }
+      .main { padding: 16px; }
+      .topbar { padding: 12px 16px; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Top bar -->
+<div class="topbar">
+  <div>
+    <div class="topbar-title">Zerodha Futures Spread Simulator</div>
+    <div class="topbar-sub">NFO &amp; MCX Calendar Spread Tracker &nbsp;|&nbsp; Current Month: Jul 2025 &nbsp;/&nbsp; Next Month: Aug 2025</div>
+  </div>
+  <div class="topbar-right">
+    <span class="badge badge-live" id="status-badge">● LIVE</span>
+    <label style="font-size:12px;color:#aaa;">Speed:</label>
+    <select id="speed-sel">
+      <option value="2000">0.5×</option>
+      <option value="1000" selected>1× (real time)</option>
+      <option value="500">2×</option>
+      <option value="250">4×</option>
+    </select>
+    <button id="btn-toggle">⏸ Pause</button>
+    <button id="btn-reset">↺ Reset</button>
+  </div>
+</div>
+
+<!-- Main content -->
+<div class="main">
+
+  <!-- Metric cards -->
+  <div class="metrics">
+    <div class="metric-card">
+      <div class="metric-label">Symbols tracked</div>
+      <div class="metric-val" id="m-symbols">6</div>
+      <div class="metric-sub">NFO + MCX futures</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Strong signals |Z| ≥ 2</div>
+      <div class="metric-val" id="m-signals">—</div>
+      <div class="metric-sub">current tick</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Avg entry spread</div>
+      <div class="metric-val" id="m-avgspread">—</div>
+      <div class="metric-sub">across all symbols</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">WebSocket ticks</div>
+      <div class="metric-val" id="m-ticks">0</div>
+      <div class="metric-sub">total ticks received</div>
+    </div>
+  </div>
+
+  <!-- Live table -->
+  <div class="section-title">Live tick data — on_ticks() output</div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Symbol</th>
+          <th>Exch</th>
+          <th>Cur Expiry</th>
+          <th>Nxt Expiry</th>
+          <th>Cur Ask (₹)</th>
+          <th>Cur Bid (₹)</th>
+          <th>Nxt Ask (₹)</th>
+          <th>Nxt Bid (₹)</th>
+          <th>Entry Spread</th>
+          <th>Exit Spread</th>
+          <th>Spread Diff</th>
+          <th>Z-Score</th>
+        </tr>
+      </thead>
+      <tbody id="live-table"></tbody>
+    </table>
+  </div>
+  <div class="hint">Click any row to view its spread history in the chart below.</div>
+
+  <!-- Charts -->
+  <div class="charts-row">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title" id="spread-chart-title">Entry spread history — CRUDEOIL</div>
+          <div class="chart-sub">Last 60 ticks &nbsp;|&nbsp; entry = nxt_bid − cur_ask</div>
+        </div>
+        <div class="tick-time" id="last-tick">—</div>
+      </div>
+      <div style="position:relative;height:200px">
+        <canvas id="spread-chart" role="img" aria-label="Entry spread history chart for selected symbol"></canvas>
+      </div>
+      <div class="legend" style="margin-top:10px">
+        <span><span class="dot" style="background:#185FA5"></span> Entry spread</span>
+        <span><span class="dot" style="background:#1D9E75;"></span> Mean</span>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Z-score by symbol — current tick</div>
+          <div class="chart-sub">Z = (entry_spread − mean) / std_dev</div>
+        </div>
+      </div>
+      <div style="position:relative;height:200px">
+        <canvas id="zscore-chart" role="img" aria-label="Z-score bar chart for all tracked symbols"></canvas>
+      </div>
+      <div class="legend" style="margin-top:10px">
+        <span><span class="dot" style="background:#E24B4A"></span> |Z| ≥ 2 (strong signal)</span>
+        <span><span class="dot" style="background:#EF9F27"></span> |Z| ≥ 1 (mild)</span>
+        <span><span class="dot" style="background:#1D9E75"></span> |Z| &lt; 1 (normal)</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Console log panel -->
+  <div class="section-title">Console output — terminal log</div>
+  <div class="log-wrap" id="log-panel"></div>
+
+</div><!-- /main -->
+
+<script>
+// ─────────────────────────────────────────────
+//  SYMBOL DEFINITIONS  (matches real code config)
+// ─────────────────────────────────────────────
+const SYMBOLS = [
+  { sym:'RELIANCE',    exch:'NFO', base_cur:2452.00, base_nxt:2468.00, mean:15.8,  std:3.2,  cur_exp:'2025-07-31', nxt_exp:'2025-08-28' },
+  { sym:'CRUDEOIL',   exch:'MCX', base_cur:6218.00, base_nxt:6251.00, mean:32.5,  std:7.8,  cur_exp:'2025-07-21', nxt_exp:'2025-08-19' },
+  { sym:'GOLD',       exch:'MCX', base_cur:92400.0, base_nxt:92710.0, mean:305.0, std:48.0, cur_exp:'2025-07-04', nxt_exp:'2025-08-05' },
+  { sym:'SILVER',     exch:'MCX', base_cur:96200.0, base_nxt:96720.0, mean:510.0, std:82.0, cur_exp:'2025-07-04', nxt_exp:'2025-08-05' },
+  { sym:'COPPER',     exch:'MCX', base_cur:812.50,  base_nxt:817.80,  mean:5.2,   std:1.4,  cur_exp:'2025-07-31', nxt_exp:'2025-08-29' },
+  { sym:'NATURALGAS', exch:'MCX', base_cur:281.50,  base_nxt:286.20,  mean:4.8,   std:1.9,  cur_exp:'2025-07-25', nxt_exp:'2025-08-26' },
+];
+
+// Build mutable state for each symbol
+const state = SYMBOLS.map(s => ({
+  ...s,
+  cur_price: s.base_cur,
+  nxt_price: s.base_nxt,
+  cur_ask:0, cur_bid:0, nxt_ask:0, nxt_bid:0,
+  entry_spread:0, exit_spread:0, spread_diff:0, z_score:null,
+  history: [],  // entry_spread history for chart
+}));
+
+const MAX_HIST = 60;
+let tickCount  = 0;
+let running    = true;
+let intervalId = null;
+let selectedIdx = 1;  // CRUDEOIL default
+
+// ─────────────────────────────────────────────
+//  PRICE SIMULATION  (random walk, like real ticks)
+// ─────────────────────────────────────────────
+function rand(scale) { return (Math.random() - 0.5) * scale * 2; }
+
+function applyRandomWalk() {
+  state.forEach(s => {
+    // Prices drift with a small random walk each tick
+    s.cur_price = Math.max(s.base_cur * 0.85, s.cur_price + rand(s.cur_price * 0.0009));
+    s.nxt_price = Math.max(s.base_nxt * 0.85, s.nxt_price + rand(s.nxt_price * 0.0009));
+
+    // Simulated order book bid/ask (tight spread ~0.03%)
+    const hs_cur = s.cur_price * 0.00025;
+    const hs_nxt = s.nxt_price * 0.00025;
+    s.cur_ask = s.cur_price + hs_cur;
+    s.cur_bid = s.cur_price - hs_cur;
+    s.nxt_ask = s.nxt_price + hs_nxt;
+    s.nxt_bid = s.nxt_price - hs_nxt;
+
+    // ── Core calculations from your code ──
+    s.entry_spread = s.nxt_bid - s.cur_ask;          // entry_spread
+    s.exit_spread  = s.nxt_ask - s.cur_bid;          // exit_spread
+    s.spread_diff  = s.exit_spread - s.entry_spread; // spread_difference
+    s.z_score = s.std !== 0
+      ? (s.entry_spread - s.mean) / s.std           // z_score
+      : null;
+
+    s.history.push(+s.entry_spread.toFixed(4));
+    if (s.history.length > MAX_HIST) s.history.shift();
+  });
+  tickCount++;
+}
+
+// ─────────────────────────────────────────────
+//  HELPERS
+// ─────────────────────────────────────────────
+function fmt(v, d=2)  { return v.toFixed(d); }
+function fmtINR(v, d=2){ return '₹' + v.toFixed(d); }
+
+function zClass(z) {
+  if (z === null) return 'z-neutral';
+  const a = Math.abs(z);
+  if (a >= 2) return 'z-hot';
+  if (a >= 1) return 'z-warm';
+  return 'z-cool';
+}
+
+function spreadClass(v) {
+  if (v >= 0) return 'spread-pos';
+  return 'spread-neg';
+}
+
+// ─────────────────────────────────────────────
+//  TABLE RENDER
+// ─────────────────────────────────────────────
+function renderTable() {
+  const tbody = document.getElementById('live-table');
+  let html = '';
+  state.forEach((s, i) => {
+    const zStr = s.z_score !== null ? s.z_score.toFixed(2) : 'N/A';
+    const zc   = zClass(s.z_score);
+    const sel  = i === selectedIdx ? 'selected' : '';
+    const esc  = s.exch === 'NFO' ? 'nfo' : 'mcx';
+    html += `
+      <tr class="${sel}" onclick="selectSym(${i})">
+        <td><span class="sym-name">${s.sym}</span><span class="exch-tag ${esc}">${s.exch}</span></td>
+        <td>${s.exch}</td>
+        <td style="font-size:11px;color:#888">${s.cur_exp}</td>
+        <td style="font-size:11px;color:#888">${s.nxt_exp}</td>
+        <td class="price">${fmt(s.cur_ask)}</td>
+        <td class="price">${fmt(s.cur_bid)}</td>
+        <td class="price">${fmt(s.nxt_ask)}</td>
+        <td class="price">${fmt(s.nxt_bid)}</td>
+        <td class="price ${spreadClass(s.entry_spread)}">${fmt(s.entry_spread)}</td>
+        <td class="price ${spreadClass(s.exit_spread)}">${fmt(s.exit_spread)}</td>
+        <td class="price ${spreadClass(s.spread_diff)}">${fmt(s.spread_diff)}</td>
+        <td><span class="zpill ${zc}">${zStr}</span></td>
+      </tr>`;
+  });
+  tbody.innerHTML = html;
+}
+
+// ─────────────────────────────────────────────
+//  METRIC CARDS
+// ─────────────────────────────────────────────
+function renderMetrics() {
+  const sigs = state.filter(s => s.z_score !== null && Math.abs(s.z_score) >= 2).length;
+  const avg  = state.reduce((a, s) => a + s.entry_spread, 0) / state.length;
+  document.getElementById('m-signals').textContent  = sigs;
+  document.getElementById('m-avgspread').textContent = fmtINR(avg);
+  document.getElementById('m-ticks').textContent    = tickCount;
+}
+
+// ─────────────────────────────────────────────
+//  CONSOLE LOG PANEL  (mimics terminal output)
+// ─────────────────────────────────────────────
+const logPanel = document.getElementById('log-panel');
+let logLines   = [];
+
+function pushLog() {
+  const now   = new Date().toLocaleTimeString('en-IN', { hour12:false });
+  const s     = state[selectedIdx];
+  const zStr  = s.z_score !== null ? s.z_score.toFixed(2) : 'N/A';
+  const alert = s.z_score !== null && Math.abs(s.z_score) >= 2
+    ? `<span class="log-alert">  ⚠ SIGNAL DETECTED</span>` : '';
+
+  const line = `<div class="log-line"><span class="log-time">[${now}]</span> ` +
+    `<span class="log-sym">${s.sym} (${s.exch})</span>` +
+    ` | Entry: ₹${fmt(s.entry_spread)}` +
+    ` | Exit: ₹${fmt(s.exit_spread)}` +
+    ` | Diff: ₹${fmt(s.spread_diff)}` +
+    ` | <span class="log-z">Z-Score: ${zStr}</span>` +
+    ` | Nxt Bid: ₹${fmt(s.nxt_bid)}` +
+    ` | Cur Ask: ₹${fmt(s.cur_ask)}` +
+    `${alert}</div>`;
+
+  logLines.push(line);
+  if (logLines.length > 200) logLines.shift();
+  logPanel.innerHTML = logLines.join('');
+  logPanel.scrollTop = logPanel.scrollHeight;
+}
+
+// ─────────────────────────────────────────────
+//  CHARTS
+// ─────────────────────────────────────────────
+let spreadChart, zscoreChart;
+
+function initCharts() {
+  // Spread history chart
+  const ctx1 = document.getElementById('spread-chart').getContext('2d');
+  spreadChart = new Chart(ctx1, {
+    type: 'line',
+    data: {
+      labels: Array.from({ length: MAX_HIST }, (_, i) => i + 1),
+      datasets: [
+        {
+          label: 'Entry Spread',
+          data: [],
+          borderColor: '#185FA5',
+          backgroundColor: 'rgba(24,95,165,0.10)',
+          borderWidth: 2,
+          fill: true,
+          tension: 0.35,
+          pointRadius: 0,
+        },
+        {
+          label: 'Mean',
+          data: [],
+          borderColor: '#1D9E75',
+          borderWidth: 1.5,
+          borderDash: [6, 4],
+          pointRadius: 0,
+          fill: false,
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { display: false },
+        y: {
+          ticks: { font: { size: 11 }, callback: v => '₹' + v.toFixed(1) },
+          grid: { color: 'rgba(0,0,0,0.06)' },
+        }
+      }
+    }
+  });
+
+  // Z-score bar chart
+  const ctx2 = document.getElementById('zscore-chart').getContext('2d');
+  zscoreChart = new Chart(ctx2, {
+    type: 'bar',
+    data: {
+      labels: SYMBOLS.map(s => s.sym),
+      datasets: [{
+        label: 'Z-Score',
+        data: SYMBOLS.map(() => 0),
+        backgroundColor: SYMBOLS.map(() => '#1D9E75'),
+        borderWidth: 0,
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { font: { size: 11 } }, grid: { display: false } },
+        y: {
+          ticks: { font: { size: 11 }, callback: v => v.toFixed(1) },
+          grid: { color: 'rgba(0,0,0,0.06)' },
+          suggestedMin: -3, suggestedMax: 3,
+        }
+      }
+    }
+  });
+}
+
+function updateCharts() {
+  const s = state[selectedIdx];
+
+  // Spread history
+  const padded = Array(MAX_HIST - s.history.length).fill(null).concat(s.history);
+  const meanLine = padded.map(v => v !== null ? s.mean : null);
+  spreadChart.data.datasets[0].data = padded;
+  spreadChart.data.datasets[1].data = meanLine;
+  spreadChart.update('none');
+
+  // Z-score bars
+  const zvals = state.map(s => s.z_score !== null ? parseFloat(s.z_score.toFixed(2)) : 0);
+  const colors = zvals.map(z => {
+    const a = Math.abs(z);
+    if (a >= 2) return '#E24B4A';
+    if (a >= 1) return '#EF9F27';
+    return '#1D9E75';
+  });
+  zscoreChart.data.datasets[0].data = zvals;
+  zscoreChart.data.datasets[0].backgroundColor = colors;
+  zscoreChart.update('none');
+
+  // Labels
+  document.getElementById('spread-chart-title').textContent =
+    `Entry spread history — ${s.sym}`;
+  document.getElementById('last-tick').textContent =
+    `Last tick: ${new Date().toLocaleTimeString('en-IN', { hour12:false })}`;
+}
+
+// ─────────────────────────────────────────────
+//  ROW CLICK
+// ─────────────────────────────────────────────
+window.selectSym = function(i) {
+  selectedIdx = i;
+  renderTable();
+  updateCharts();
+};
+
+// ─────────────────────────────────────────────
+//  MAIN TICK LOOP
+// ─────────────────────────────────────────────
+function tick() {
+  applyRandomWalk();
+  renderTable();
+  renderMetrics();
+  updateCharts();
+  pushLog();
+}
+
+function startInterval(ms) {
+  if (intervalId) clearInterval(intervalId);
+  intervalId = setInterval(tick, ms);
+}
+
+// ─────────────────────────────────────────────
+//  CONTROLS
+// ─────────────────────────────────────────────
+document.getElementById('btn-toggle').addEventListener('click', function() {
+  running = !running;
+  const badge = document.getElementById('status-badge');
+  if (running) {
+    this.textContent = '⏸ Pause';
+    badge.textContent = '● LIVE';
+    badge.className  = 'badge badge-live';
+    startInterval(parseInt(document.getElementById('speed-sel').value));
+  } else {
+    this.textContent = '▶ Resume';
+    badge.textContent = '⏸ PAUSED';
+    badge.className  = 'badge badge-paused';
+    clearInterval(intervalId);
+  }
+});
+
+document.getElementById('speed-sel').addEventListener('change', function() {
+  if (running) startInterval(parseInt(this.value));
+});
+
+document.getElementById('btn-reset').addEventListener('click', function() {
+  state.forEach(s => {
+    s.cur_price = s.base_cur;
+    s.nxt_price = s.base_nxt;
+    s.history   = [];
+  });
+  tickCount = 0;
+  logLines  = [];
+  logPanel.innerHTML = '';
+  tick();
+});
+
+// ─────────────────────────────────────────────
+//  BOOT
+// ─────────────────────────────────────────────
+initCharts();
+tick();                      // first tick immediately
+startInterval(1000);         // then every 1 second
+</script>
+</body>
+</html>
